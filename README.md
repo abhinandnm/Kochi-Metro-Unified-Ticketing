@@ -1,181 +1,342 @@
 # Kochi Metro Unified Ticketing
 
-Kochi Metro Unified Ticketing is a smart metro and capacity-aware last-mile mobility platform. It integrates destination-aware passenger grouping, nearest-station mapping, dynamic pickup-zone assignment, safety verification, and driver operations into one connected experience. The platform consists of independent passenger and driver React portals plus a Flask REST API with SQLite/PostgreSQL persistence.
+A metro ticketing and last-mile mobility coordination system.
 
-> **Codex Nightline prototype:** Built for **Codex Nightline**, the AI build sprint hosted with Kochi Metro Rail Limited at Vyttila Metro Station, and selected among the **Top 10 finalists out of 100 curated builders**.
+The system combines metro journeys with shared EV feeder services. Passengers are grouped by destination and route compatibility, subject to vehicle capacity, maximum waiting time, and detour constraints.
+
+It consists of two independent React applications and a Flask REST API, backed by SQLite/PostgreSQL persistence.
+
+> **Codex Nightline**
 >
-> **Competition snapshot:** The `product-made-in-competition` branch preserves the original prototype created during the sprint. Ongoing production-grade improvements happen on `main`.
+> Developed during Codex Nightline, an AI build sprint hosted with Kochi Metro Rail Limited at Vyttila Metro Station.
 >
-> **Prototype notice:** Stations, destinations, pickup zones, routes, fares, vehicle details, and driver data shown in this application are representative prototype data.
-> 
->**Service availability:** The AWS backend exists for this prototype demonstration and may be stopped after the hackathon.
+> Selected as one of the **Top 10 finalists from 100 curated builders**.
+>
+> The `product-made-in-competition` branch contains the original sprint implementation. Further development takes place on `main`.
+
+**Prototype limitations**
+
+- Stations, destinations, pickup zones, routes, fares, vehicles, and driver records use representative prototype data.
+- The AWS backend is maintained for demonstration purposes and may be stopped after the hackathon.
 
 ---
 
 ## Applications
 
-- `passenger-portal` — Passenger booking, QR digital pass, live trip tracking, and SOS emergency experience.
-- `driver-portal` — Driver availability, smart cluster assignment, passenger OTP verification, zone navigation, and earnings wallet.
-- `backend` — Flask REST API, HMAC token authentication, RBAC, non-destructive clustering engine, dynamic fare engine, and SOS dispatcher.
+| Directory | Description |
+|---|---|
+| `passenger-portal` | Passenger booking, QR digital passes, trip tracking, and emergency SOS. |
+| `driver-portal` | Driver availability, cluster assignment, passenger OTP verification, navigation, and wallet. |
+| `backend` | Flask REST API, authentication, access control, clustering, fare calculation, and SOS dispatch. |
+
+## Live Applications
+
+| Application | URL | Function |
+|---|---|---|
+| Passenger Portal | [kochi-metro-booking.vercel.app](https://kochi-metro-booking.vercel.app/) | Metro and EV feeder booking, trip tracking, and SOS. |
+| Driver Portal | [driverportal-rho.vercel.app](https://driverportal-rho.vercel.app/) | Driver operations, passenger verification, routing, and earnings. |
+| OCC Monitor | [Passenger Admin](https://kochi-metro-booking.vercel.app/admin) / [Driver Admin](https://driverportal-rho.vercel.app/admin) | Operations monitoring, emergency alerts, revenue metrics, and queue management. |
 
 ---
 
-## Live Portals
+## Operations Control Center
 
-| Portal | URL | Description |
-| :--- | :--- | :--- |
-| 🚆 **Passenger Booking Portal** | [kochi-metro-booking.vercel.app](https://kochi-metro-booking.vercel.app/) | Single-tap unified metro + EV feeder booking, live tracking, and emergency SOS. |
-| 🚖 **Driver Partner Portal** | [driverportal-rho.vercel.app](https://driverportal-rho.vercel.app/) | Verified EV driver matching, OTP passenger verification, dynamic bay routing, and wallet earnings. |
-| 🚨 **KMRL OCC Admin Monitor** | [kochi-metro-booking.vercel.app/admin](https://kochi-metro-booking.vercel.app/admin) or [driverportal-rho.vercel.app/admin](https://driverportal-rho.vercel.app/admin) | **Operations Control Center (OCC)**: Live Emergency SOS Feed, real-time revenue splits, and 1-click demo queue wiper. |
+The `/admin` interface provides operational monitoring for the prototype.
+
+### Emergency monitoring
+
+- Receives passenger SOS alerts.
+- Displays incident IDs, passenger information, assigned driver, vehicle number plate, GPS route corridor, and destination.
+- Provides emergency dispatch controls.
+
+### Network monitoring
+
+- Passenger booking metrics.
+- Revenue distribution.
+- Driver payouts and KMRL revenue share.
+- Fleet utilization and corridor demand.
+
+### Queue management
+
+- `Wipe Passenger Queue` clears uncompleted prototype bookings.
+- The server-side cleanup utility is available at `backend/clear_queue.py`.
 
 ---
 
-> ### 🚨 KMRL OCC Operations & Safety Command Center (`/admin`)
-> Access the live transit operations & incident response cockpit directly on either domain:
-> 👉 **[Open Passenger OCC Monitor (`/admin`)](https://kochi-metro-booking.vercel.app/admin)** · **[Open Driver OCC Monitor (`/admin`)](https://driverportal-rho.vercel.app/admin)**
->
-> - **🚨 Real-Time Emergency SOS Feed:** Live stream capturing passenger emergency alerts with incident IDs, assigned driver, vehicle number plate, GPS route corridor, and instant OCC dispatch controls.
-> - **📊 Real-Time Network Cockpit:** Live financial breakdown (75% driver share, 45% KMRL component, 10% operations), vehicle fleet utilization, and corridor passenger demand.
-> - **🧹 1-Click Passenger Queue Reset:** Admin button (`Wipe Passenger Queue`) and server CLI (`python backend/clear_queue.py`) to instantly purge abandoned prototype test bookings from SQLite.
+## Architecture
 
----
-
-## Core Capabilities & Architecture
-
+```text
+                  Client Applications
+                          |
+             +------------+------------+
+             |                         |
+             v                         v
+      Passenger Portal           Driver Portal
+        React / Vite               React / Vite
+             |                         |
+             +------------+------------+
+                          |
+                  HTTP Authorization
+                  Bearer HMAC-SHA256
+                          |
+                          v
+                 Flask REST API
+                          |
+          +---------------+----------------+
+          |               |                |
+          v               v                v
+      Fare Engine     Cluster Engine    SOS Dispatcher
+          |               |                |
+          +---------------+----------------+
+                          |
+                          v
+                    SQLite Database
+                        (orbit)
+                          |
+          +---------------+----------------+
+          |               |                |
+        drivers        clusters          bookings
+                          |
+                   idempotency_keys
+                          |
+                      sos_alerts
 ```
-                    ┌───────────────────────────────┐
-                    │      Client Applications      │
-                    └───────────────┬───────────────┘
-                                    │
-             ┌──────────────────────┴──────────────────────┐
-             ▼                                             ▼
-┌─────────────────────────┐                   ┌─────────────────────────┐
-│    Passenger Portal     │                   │      Driver Portal      │
-│ (React/Vite - Polling)  │                   │ (React/Vite - Polling)  │
-└────────────┬────────────┘                   └────────────┬────────────┘
-             │                                             │
-             │ Authorization: Bearer <HMAC-SHA256 Token>   │
-             └──────────────────────┬──────────────────────┘
-                                    ▼
-┌───────────────────────────────────────────────────────────────────────┐
-│                          Flask REST Backend                           │
-│ ┌─────────────────────────┬─────────────────────────┬───────────────┐ │
-│ │  Dynamic Fare Engine    │ Dynamic Pickup Zones    │ Cluster Engine│ │
-│ ├─────────────────────────┼─────────────────────────┼───────────────┤ │
-│ │  RBAC & Token Security  │ Trip Lifecycle & OTP    │ SOS Dispatcher│ │
-│ └─────────────────────────┴─────────────────────────┴───────────────┘ │
-└───────────────────────────────────┬───────────────────────────────────┘
-                                    ▼
-┌───────────────────────────────────────────────────────────────────────┐
-│                        SQLite Database (orbit)                        │
-│   [drivers]  ──(1:N)──  [clusters]  ──(1:N)──  [bookings]             │
-│   [sos_alerts]          [idempotency_keys]                            │
-└───────────────────────────────────────────────────────────────────────┘
+
+The backend handles authentication, authorization, booking creation, fare calculation, passenger grouping, driver assignment, trip state transitions, and emergency dispatch.
+
+Both client applications communicate with the same API.
+
+---
+
+## Functionality
+
+### Passenger Portal
+
+**Authentication**
+- Token-based session authentication.
+- Demo password: `123`.
+
+**Journey booking**
+- Standard metro ticket.
+- Unified metro and shared EV feeder booking.
+- Destination-based exit station resolution.
+
+Example destination mappings:
+
+| Destination | Exit station |
+|---|---|
+| Infopark / SmartCity | Vyttila |
+| Lulu Mall | Edappally |
+| Fort Kochi | MG Road |
+
+**Fare calculation**
+
+The fare breakdown consists of:
+
+- Metro fare.
+- Last-mile base fare.
+- Distance charge.
+- 15% shared cluster discount.
+
+The commercial distribution model is:
+
+- 75% driver.
+- 15% KMRL.
+- 10% operations.
+
+**Booking and trip management**
+- Live driver availability.
+- Idempotent booking creation using `Idempotency-Key`.
+- Cryptographically random four-digit passenger verification OTP.
+- Trip lifecycle tracking:
+  `driver_assigned` → `arriving` → `arrived` → `in_transit` → `completed`.
+- QR digital pass.
+- Live trip sharing.
+- Browser GPS-based emergency SOS.
+
+### Driver Portal
+
+**Driver availability**
+- `AVAILABLE`
+- `BUSY`
+- `OFFLINE`
+
+Supported vehicle classes:
+
+- Sedan EV — 4 seats.
+- SUV Feeder — 6 seats.
+
+**Cluster assignment**
+
+Drivers receive clusters matching their vehicle class and capacity.
+
+Cluster information includes:
+
+- Route.
+- Passenger count.
+- ETA.
+- Pickup bay.
+- Detour buffer.
+- Match score.
+
+**Trip operations**
+
+```text
+Accept Cluster
+      |
+      v
+Signal En Route
+      |
+      v
+Signal Arrived
+      |
+      v
+Verify Passenger OTP
+      |
+      v
+Start Trip
+      |
+      v
+Complete Trip
+      |
+      v
+Settle Fare
 ```
 
----
+Additional functionality:
 
-## Features
+- Google Maps navigation to the assigned pickup bay.
+- Driver wallet.
+- Chronological ride history.
+- 75% last-mile fare credit after trip completion.
+- Operating guidelines covering pickup zones, OTP verification, detour limits, cashless payouts, and emergency procedures.
+- 24/7 helpline: `1800-425-0370`.
 
-### 1. Passenger Booking Portal
-- **Role-Based Authentication:** Secure token-based session login (demo password `123`).
-- **Flexible Journey Modes:**
-  - **Standard Metro Ticket:** Direct origin-to-destination train leg.
-  - **Unified Last-Mile Coordination:** Metro train leg + capacity-matched shared EV feeder transfer.
-- **Dynamic Exit-Station Resolution:** Automatically maps destination keywords to optimal exit hubs (e.g., *Infopark/SmartCity $\rightarrow$ Vyttila*, *Lulu Mall $\rightarrow$ Edappally*, *Fort Kochi $\rightarrow$ MG Road*).
-- **Interactive Tiered Fare Breakdown:**
-  - Live cost transparency: **Metro Leg** + **Last-Mile Base** + **Distance Charge** minus **15% Shared Cluster Discount**.
-  - Commercial distribution model (75% driver share, 15% KMRL component, 10% operations).
-- **Live Online / Offline Feeder Status:** Real-time indicator showing active driver seat availability and alternative travel options when drivers are offline.
-- **Idempotency & Duplicate Protection:** Server-side request deduplication (`Idempotency-Key`) preventing accidental double bookings.
-- **Safety OTP Pass:** Cryptographically random 4-digit safety code generated for driver verification.
-- **Live Trip Lifecycle Tracker:** Tracks backend stages (`driver_assigned` $\rightarrow$ `arriving` $\rightarrow$ `arrived` $\rightarrow$ `in_transit` $\rightarrow$ `completed`).
-- **Emergency SOS Dispatcher:** Real-time emergency trigger sending browser GPS coordinates and trip details to backend `sos_alerts`.
-- **Live Trip Sharing:** Shareable emergency tracking link for family contacts.
+### Backend and Routing
 
-### 2. Driver Partner Operations Portal
-- **Driver Availability & Vehicle Selector:** Toggle `AVAILABLE`, `BUSY`, or `OFFLINE` status; select active vehicle type (**Sedan EV 4-seat** or **SUV Feeder 6-seat**).
-- **Vehicle-Class Cluster Filtering:** Drivers only receive clusters matching their vehicle type and capacity.
-- **Cluster Intelligence Card:** Route, grouped rider count, ETA, dynamic bay, detour buffer (+min), and match score (0–100%).
-- **Turn-by-Turn Navigation:** Direct integration with Google Maps to the assigned station pickup bay.
-- **Trip Lifecycle Controls:**
-  - `Accept Cluster` $\rightarrow$ `Signal En Route (arriving)` $\rightarrow$ `Signal Arrived at Bay (arrived)` $\rightarrow$ `Verify Passenger OTP & Start` $\rightarrow$ `Complete & Settle`.
-- **Driver Wallet & History:** Instant 75% last-mile fare credit to wallet upon completion, with chronological ride logs.
-- **Driver Partner Responsibilities & Operating Protocol:** Clear on-screen guidelines covering zero-congestion bay staging, mandatory OTP verification, route detour limits, 100% cashless wallet payouts, emergency protocols, and 24/7 Helpline (`1800-425-0370`).
+**Passenger grouping**
 
-### 3. KMRL OCC Operations & Safety Command Center (`/admin`)
-- **Real-Time Emergency SOS Monitor:** Live table of all passenger emergency triggers with incident IDs, passenger names, assigned driver and vehicle number plate, pickup station, destination, and one-click security dispatch action.
-- **Network Operations KPI Dashboard:** Live telemetry for total passenger bookings, platform revenue, 75% driver payouts, KMRL revenue share, and EV fleet utilization.
-- **1-Click Passenger Queue Wiper:** Quick administrative tool (`Wipe Passenger Queue`) allowing instant clearing of uncompleted prototype demo passengers from SQLite.
+Passengers travelling along compatible urban corridors are grouped into shared clusters.
 
-### 4. Backend Engine & Routing Intelligence
-- **Corridor Smart Grouping:** Groups passengers heading along identical urban transit corridors.
-- **Hard Constraint Enforcement:**
-  - `MAX_WAIT_TIME = 10 min`: Groups exceeding 10 min wait are split into smaller approved clusters.
-  - `MAX_DETOUR = 15 min`: Detour deviations strictly enforced before cluster creation.
-  - `ZONE_CAPACITY = 2`: Dynamically balances station pickup bays across Zones A, B, C, and D.
-- **Non-Destructive Clustering:** In-flight driver cluster claims are preserved when new passenger bookings arrive.
-- **Auto-Purge Stale Bookings:** Automatically expires unassigned prototype bookings older than 5 minutes.
+The clustering engine enforces the following constraints:
 
-### 5. Security & Access Control (RBAC)
-- **Token Security:** Stateless HMAC-SHA256 bearer tokens.
-- **IDOR Protection:** Passengers can access only their own bookings; cross-account access is rejected (`403 Forbidden`).
-- **OTP Privacy:** Universal backdoor (`4721`) removed; passenger secret OTPs are masked from cluster feeds.
-- **Client Forgery Protection:** Fares, payouts, passenger identities, and driver IDs are computed strictly server-side.
+| Constraint | Value |
+|---|---:|
+| Maximum waiting time | 10 minutes |
+| Maximum detour | 15 minutes |
+| Pickup zone capacity | 2 |
+
+Pickup zones are distributed across Zones A, B, C, and D.
+
+**Cluster management**
+
+- In-flight driver assignments are preserved when new bookings arrive.
+- Clusters are filtered by vehicle class and available capacity.
+- Unassigned prototype bookings older than five minutes expire automatically.
+- Stale cluster cleanup is supported through the API.
+
+**Fare engine**
+
+Fare calculation and revenue distribution are performed server-side. Client-provided fare and payout values are not trusted.
 
 ---
 
-## API Reference Summary
+## Security
 
-| Method | Endpoint | Access Role | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Public | Authenticates passenger, driver, or admin (password: `123`). |
-| `GET` | `/api/stations` | Public | Returns list of metro stations and dynamic pickup zones. |
-| `POST` | `/api/journeys/quote` | Public | Calculates tiered dynamic fare quote and driver availability. |
-| `POST` | `/api/bookings` | Passenger | Idempotent booking creation with OTP and dynamic zone assignment. |
-| `GET` | `/api/bookings/:id` | Owner / Admin | Secure booking status and driver details (IDOR protected). |
-| `POST` | `/api/bookings/:id/cancel`| Owner / Admin | Cancels booking and recalculates cluster fare. |
-| `GET` | `/api/clusters` | Driver / Admin | Returns filtered clusters matching driver vehicle capacity. |
-| `POST` | `/api/clusters/clear-stale` | Driver / Admin | Purges unassigned stale prototype clusters older than 5 minutes. |
-| `POST` | `/api/clusters/:id/accept` | Driver | Atomically claims open cluster for the authenticated driver. |
-| `POST` | `/api/clusters/:id/arriving`| Driver | Signals vehicle is en route to pickup bay. |
-| `POST` | `/api/clusters/:id/arrived` | Driver | Signals vehicle has arrived at pickup bay. |
-| `POST` | `/api/clusters/:id/start-trip`| Driver | Verifies passenger OTP and transitions trip to `in_transit`. |
-| `POST` | `/api/clusters/:id/complete`| Driver / Admin | Completes trip, settles fare, and credits driver wallet. |
-| `POST` | `/api/clusters/:id/cancel-driver` | Driver / Admin | Cancels driver assignment and resets cluster to open search. |
-| `POST` | `/api/sos` | Passenger | Dispatches emergency SOS alert with GPS telemetry. |
-| `GET` | `/api/admin/metrics` | Admin | Returns operational analytics and commercial revenue splits. |
-| `GET` | `/api/admin/sos-alerts` | Admin | Returns active and historic emergency SOS incidents. |
-| `POST` | `/api/admin/clear-all` | Admin | Administrative purge of all uncompleted passenger queues and clusters. |
+The backend implements role-based access control and token-based authentication.
+
+| Mechanism | Implementation |
+|---|---|
+| Authentication | HMAC-SHA256 bearer tokens |
+| Authorization | Role-based access control |
+| Booking ownership | IDOR protection |
+| Passenger verification | Random four-digit OTP |
+| Duplicate booking prevention | Idempotency keys |
+| Fare integrity | Server-side calculation |
+| Payout integrity | Server-side calculation |
+| Identity integrity | Server-verified passenger and driver IDs |
+
+Additional protections:
+
+- Passengers can access only their own bookings.
+- Unauthorized cross-account access returns `403 Forbidden`.
+- Passenger OTPs are not exposed through cluster feeds.
+- The universal OTP backdoor (`4721`) has been removed.
+- Client-side identity, fare, and payout modifications are not accepted as authoritative values.
 
 ---
 
-## Prototype Queue Cleanup CLI
+## API
 
-To wipe all active passenger queues and reset drivers on the server:
+All endpoints are exposed through the Flask REST API.
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public | Passenger, driver, or admin authentication. |
+| GET | `/api/stations` | Public | Metro stations and pickup zones. |
+| POST | `/api/journeys/quote` | Public | Fare quote and driver availability. |
+| POST | `/api/bookings` | Passenger | Create an idempotent booking. |
+| GET | `/api/bookings/:id` | Owner / Admin | Retrieve booking information. |
+| POST | `/api/bookings/:id/cancel` | Owner / Admin | Cancel booking and recalculate cluster fare. |
+| GET | `/api/clusters` | Driver / Admin | Retrieve eligible clusters. |
+| POST | `/api/clusters/clear-stale` | Driver / Admin | Clear stale prototype clusters. |
+| POST | `/api/clusters/:id/accept` | Driver | Claim an available cluster. |
+| POST | `/api/clusters/:id/arriving` | Driver | Mark driver as en route. |
+| POST | `/api/clusters/:id/arrived` | Driver | Mark arrival at pickup bay. |
+| POST | `/api/clusters/:id/start-trip` | Driver | Verify OTP and start trip. |
+| POST | `/api/clusters/:id/complete` | Driver / Admin | Complete trip and settle fare. |
+| POST | `/api/clusters/:id/cancel-driver` | Driver / Admin | Cancel driver assignment. |
+| POST | `/api/sos` | Passenger | Submit emergency alert with GPS telemetry. |
+| GET | `/api/admin/metrics` | Admin | Retrieve operational and revenue metrics. |
+| GET | `/api/admin/sos-alerts` | Admin | Retrieve emergency incidents. |
+| POST | `/api/admin/clear-all` | Admin | Clear uncompleted bookings and clusters. |
+
+---
+
+## Prototype Data Cleanup
+
+To clear active passenger queues and reset drivers on the server:
+
 ```bash
 sudo python3 /opt/kmrl-orbit/backend/clear_queue.py
 ```
 
+This utility is intended for prototype demonstration cleanup.
+
 ---
 
-## Local Development
+## Development
+
+### Requirements
+
+- Python
+- Node.js
+- npm
 
 ### Backend
+
 ```bash
 cd backend
+
 python -m venv .venv
-# Windows:
+
+# Windows
 .venv\Scripts\activate
-# Linux/macOS:
+
+# Linux / macOS
 source .venv/bin/activate
 
 pip install -r requirements.txt
-python test_api.py   # Run integration tests
+
+# Integration tests
+python test_api.py
+
+# Development server
 flask --app app run --port 8000 --debug
 ```
 
 ### Passenger Portal
+
 ```bash
 cd passenger-portal
 npm install
@@ -183,6 +344,7 @@ npm run dev
 ```
 
 ### Driver Portal
+
 ```bash
 cd driver-portal
 npm install
@@ -191,9 +353,14 @@ npm run dev
 
 ---
 
-## Prototype Sign-In
+## Demo Access
 
-- **Passenger Portal:** Any passenger name with demo password `123`.
-- **Driver Portal:** Driver name (e.g. `Rakesh Kumar`, `Anil Varma`) with demo password `123`.
-- **Admin Dashboard:** Access directly via `/admin` on either domain, or log in with username `Admin` and demo password `123`.
+All demo accounts use the password `123`.
 
+| Portal | Credentials |
+|---|---|
+| Passenger | Any passenger name |
+| Driver | Driver name, e.g. `Rakesh Kumar` or `Anil Varma` |
+| Admin | Username: `Admin` |
+
+The admin dashboard is also accessible directly through `/admin` on either application domain.
